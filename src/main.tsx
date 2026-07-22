@@ -14,9 +14,12 @@ function RootApp() {
       }
     };
     const rejectionHandler = (event: PromiseRejectionEvent) => {
-      console.error("Unhandled Promise Rejection:", event.reason);
-      if (event.reason) {
-        setError(event.reason instanceof Error ? event.reason : new Error(String(event.reason)));
+      console.warn("Unhandled Promise Rejection captured (non-fatal):", event.reason);
+      // Prevent browser default error output while keeping app running smoothly
+      try {
+        event.preventDefault();
+      } catch (e) {
+        // ignore
       }
     };
 
