@@ -80,24 +80,26 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
 
-  const handleResetPlatformData = async () => {
+  const handleResetPlatformData = async (skipConfirmation: boolean = false) => {
     if (!currentUser || currentUser.role !== 'gestor') {
       alert("Acesso Negado: Apenas usuários com perfil Gestor possuem permissão para redefinir a base de dados da plataforma.");
       return;
     }
 
-    const firstConfirm = window.confirm(
-      "⚠️ ATENÇÃO: ZERAR BASE DE DADOS DA PLATAFORMA ⚠️\n\n" +
-      "Esta ação irá apagar permanentemente todas as rotas importadas, conferências, previsões, alertas e vales de TODOS os dispositivos conectados ao mesmo Firestore.\n\n" +
-      "Deseja realmente prosseguir com o reset?"
-    );
-    if (!firstConfirm) return;
+    if (!skipConfirmation) {
+      const firstConfirm = window.confirm(
+        "⚠️ ATENÇÃO: ZERAR BASE DE DADOS DA PLATAFORMA ⚠️\n\n" +
+        "Esta ação irá apagar permanentemente todas as rotas importadas, conferências, previsões, alertas e vales de TODOS os dispositivos conectados ao mesmo Firestore.\n\n" +
+        "Deseja realmente prosseguir com o reset?"
+      );
+      if (!firstConfirm) return;
 
-    const secondConfirm = window.confirm(
-      "❗ CONFIRMAÇÃO FINAL DE SEGURANÇA ❗\n\n" +
-      "Confirma novamente a exclusão completa e irreversível dos dados da plataforma?"
-    );
-    if (!secondConfirm) return;
+      const secondConfirm = window.confirm(
+        "❗ CONFIRMAÇÃO FINAL DE SEGURANÇA ❗\n\n" +
+        "Confirma novamente a exclusão completa e irreversível dos dados da plataforma?"
+      );
+      if (!secondConfirm) return;
+    }
 
     // Clear major functional arrays in state
     setImportedRoutes([]);
@@ -112,6 +114,13 @@ export default function App() {
     AppStore.setReturnForecasts([]);
     AppStore.setFiscalAlerts([]);
     AppStore.setVales([]);
+
+    // Clear IndexedDB photos
+    try {
+      await ImageDB.clearAllPhotos();
+    } catch (e) {
+      console.warn("Error clearing photos during platform reset:", e);
+    }
 
     // Cancel pending throttled writes
     pendingUpdatesRef.current = {};
@@ -143,7 +152,18 @@ export default function App() {
       console.warn("Reset server push error:", e);
     }
 
-    alert("Base de dados da plataforma redefinida com sucesso.");
+    // Broadcast reset event across browser tabs
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const channel = new BroadcastChannel('logiroute_sync');
+        channel.postMessage({ type: 'RESET_PLATFORM' });
+        channel.close();
+      } catch (e) {}
+    }
+
+    if (!skipConfirmation) {
+      alert("Base de dados da plataforma redefinida com sucesso.");
+    }
   };
 
   const handleSaveCustomManual = (html: string) => {
@@ -221,15 +241,21 @@ export default function App() {
         };
 
         if (isClientFirebaseActive()) {
+          let fsSuccess = false;
           try {
-            const firestorePromise = saveDirectlyToFirestore(payload);
-            const serverPromise = saveToServer(payload);
-            const [fsSuccess, srvSuccess] = await Promise.all([firestorePromise, serverPromise]);
-            success = fsSuccess || srvSuccess;
+            fsSuccess = await saveDirectlyToFirestore(payload);
           } catch (err) {
-            console.error('[ClientFirebase] Erro ao sincronizar diretamente com o Firestore, tentando fallback via servidor:', err);
-            success = await saveToServer(payload);
+            console.warn('[ClientFirebase] Erro ao sincronizar diretamente com o Firestore:', err);
           }
+
+          let srvSuccess = false;
+          try {
+            srvSuccess = await saveToServer(payload);
+          } catch (err) {
+            // Expected fallback on static hosts like GitHub Pages
+          }
+
+          success = fsSuccess || srvSuccess;
         } else {
           success = await saveToServer(payload);
         }
@@ -283,9 +309,12 @@ export default function App() {
 
   const cleanImportedRoutes = (list: ImportedRoute[]): ImportedRoute[] => {
     if (!list) return [];
+    const now = new Date().toISOString();
     return list.filter(Boolean).map(r => ({
       ...r,
-      routeMap: normalizeMapCode(r.routeMap)
+      routeMap: normalizeMapCode(r.routeMap),
+      importedAt: r.importedAt || now,
+      updatedAt: r.updatedAt || r.importedAt || now
     }));
   };
 
@@ -455,68 +484,83 @@ export default function App() {
     // Smart Merge Audits
     if (db.audits !== undefined) {
       const remoteCleaned = cleanAudits(db.audits);
-      const auditMap = new Map<string, AuditSession>();
+      if (remoteCleaned.length === 0) {
+        setAudits([]);
+        AppStore.setAudits([]);
+      } else {
+        const auditMap = new Map<string, AuditSession>();
 
-      // 1. Base: local audits (guarantees local sessions not yet in remote are preserved)
-      const localAudits = AppStore.getAudits() || [];
-      localAudits.forEach(localA => {
-        if (localA && localA.id) auditMap.set(localA.id, localA);
-      });
+        // 1. Base: local audits (guarantees local sessions not yet in remote are preserved)
+        const localAudits = AppStore.getAudits() || [];
+        localAudits.forEach(localA => {
+          if (localA && localA.id) auditMap.set(localA.id, localA);
+        });
 
-      // 2. Remote updates overwrite local when remote is newer or higher rank
-      remoteCleaned.forEach(remoteA => {
-        if (!remoteA || !remoteA.id) return;
-        const localA = auditMap.get(remoteA.id);
-        if (!localA) {
-          auditMap.set(remoteA.id, remoteA); // new session from another device
-          return;
-        }
-
-        const localRank = getAuditStatusRank(localA.status);
-        const remoteRank = getAuditStatusRank(remoteA.status);
-
-        if (remoteRank > localRank) {
-          auditMap.set(remoteA.id, remoteA);
-        } else if (remoteRank === localRank) {
-          const remoteTime = remoteA.updatedAt ? new Date(remoteA.updatedAt).getTime() : 0;
-          const localTime = localA.updatedAt ? new Date(localA.updatedAt).getTime() : 0;
-          if (remoteTime > localTime) {
-            auditMap.set(remoteA.id, remoteA);
+        // 2. Remote updates overwrite local when remote is newer or higher rank
+        remoteCleaned.forEach(remoteA => {
+          if (!remoteA || !remoteA.id) return;
+          const localA = auditMap.get(remoteA.id);
+          if (!localA) {
+            auditMap.set(remoteA.id, remoteA); // new session from another device
+            return;
           }
-        }
-      });
 
-      const mergedAudits = Array.from(auditMap.values());
-      setAudits(mergedAudits);
-      AppStore.setAudits(mergedAudits);
+          const localRank = getAuditStatusRank(localA.status);
+          const remoteRank = getAuditStatusRank(remoteA.status);
+
+          if (remoteRank > localRank) {
+            auditMap.set(remoteA.id, remoteA);
+          } else if (remoteRank === localRank) {
+            const remoteTime = remoteA.updatedAt ? new Date(remoteA.updatedAt).getTime() : 0;
+            const localTime = localA.updatedAt ? new Date(localA.updatedAt).getTime() : 0;
+            if (remoteTime > localTime) {
+              auditMap.set(remoteA.id, remoteA);
+            }
+          }
+        });
+
+        const mergedAudits = Array.from(auditMap.values());
+        setAudits(mergedAudits);
+        AppStore.setAudits(mergedAudits);
+      }
     }
 
     // Smart Merge Vales
     if (db.vales !== undefined) {
       const remoteCleaned = cleanVales(db.vales);
-      const localVales = AppStore.getVales() || [];
-      const valeMap = new Map<string, Vale>();
-      localVales.forEach(v => { if (v && v.id) valeMap.set(v.id, v); });
-      remoteCleaned.forEach(rv => {
-        if (rv && rv.id) valeMap.set(rv.id, rv);
-      });
-      const mergedVales = Array.from(valeMap.values());
-      setVales(mergedVales);
-      AppStore.setVales(mergedVales);
+      if (remoteCleaned.length === 0) {
+        setVales([]);
+        AppStore.setVales([]);
+      } else {
+        const localVales = AppStore.getVales() || [];
+        const valeMap = new Map<string, Vale>();
+        localVales.forEach(v => { if (v && v.id) valeMap.set(v.id, v); });
+        remoteCleaned.forEach(rv => {
+          if (rv && rv.id) valeMap.set(rv.id, rv);
+        });
+        const mergedVales = Array.from(valeMap.values());
+        setVales(mergedVales);
+        AppStore.setVales(mergedVales);
+      }
     }
 
     // Smart Merge Return Forecasts
     if (db.returnForecasts !== undefined) {
       const remoteCleaned = cleanReturnForecasts(db.returnForecasts);
-      const localForecasts = AppStore.getReturnForecasts() || [];
-      const forecastMap = new Map<string, ReturnForecast>();
-      localForecasts.forEach(f => { if (f && f.id) forecastMap.set(f.id, f); });
-      remoteCleaned.forEach(rf => {
-        if (rf && rf.id) forecastMap.set(rf.id, rf);
-      });
-      const mergedForecasts = Array.from(forecastMap.values());
-      setReturnForecasts(mergedForecasts);
-      AppStore.setReturnForecasts(mergedForecasts);
+      if (remoteCleaned.length === 0) {
+        setReturnForecasts([]);
+        AppStore.setReturnForecasts([]);
+      } else {
+        const localForecasts = AppStore.getReturnForecasts() || [];
+        const forecastMap = new Map<string, ReturnForecast>();
+        localForecasts.forEach(f => { if (f && f.id) forecastMap.set(f.id, f); });
+        remoteCleaned.forEach(rf => {
+          if (rf && rf.id) forecastMap.set(rf.id, rf);
+        });
+        const mergedForecasts = Array.from(forecastMap.values());
+        setReturnForecasts(mergedForecasts);
+        AppStore.setReturnForecasts(mergedForecasts);
+      }
     }
 
     if (db.fiscalAlerts !== undefined) {
@@ -527,47 +571,55 @@ export default function App() {
     // Smart Merge Imported Routes
     if (db.importedRoutes !== undefined) {
       const remoteCleaned = cleanImportedRoutes(db.importedRoutes);
-      const routeMap = new Map<string, ImportedRoute>();
+      if (remoteCleaned.length === 0) {
+        setImportedRoutes([]);
+        AppStore.setImportedRoutes([]);
+      } else {
+        const routeMap = new Map<string, ImportedRoute>();
 
-      // 1. Base: local routes (guarantees routes created locally and not yet synced are never dropped)
-      const localRoutes = AppStore.getImportedRoutes() || [];
-      localRoutes.forEach(localR => {
-        if (!localR || !localR.routeMap) return;
-        const mapKey = normalizeMapCode(localR.routeMap).toUpperCase();
-        const fullKey = `${mapKey}_${localR.routeDate || ''}`;
-        if (mapKey) routeMap.set(fullKey, localR);
-      });
-
-      // 2. Remote updates overwrite local if key exists and remote is newer/higher rank
-      remoteCleaned.forEach(remoteR => {
-        if (!remoteR || !remoteR.routeMap) return;
-        const mapKey = normalizeMapCode(remoteR.routeMap).toUpperCase();
-        const fullKey = `${mapKey}_${remoteR.routeDate || ''}`;
-        if (!mapKey) return;
-
-        const localR = routeMap.get(fullKey) || routeMap.get(mapKey);
-        if (!localR) {
-          routeMap.set(fullKey, remoteR); // New route from another device
-          return;
-        }
-
-        const localRank = getRouteStatusRank(localR.status);
-        const remoteRank = getRouteStatusRank(remoteR.status);
-
-        if (remoteRank > localRank) {
-          routeMap.set(fullKey, remoteR);
-        } else if (remoteRank === localRank) {
-          const remoteTime = remoteR.updatedAt ? new Date(remoteR.updatedAt).getTime() : (remoteR.importedAt ? new Date(remoteR.importedAt).getTime() : 0);
-          const localTime = localR.updatedAt ? new Date(localR.updatedAt).getTime() : (localR.importedAt ? new Date(localR.importedAt).getTime() : 0);
-          if (remoteTime >= localTime) {
+        // 1. Primary: load all canonical remote routes from database
+        remoteCleaned.forEach(remoteR => {
+          if (!remoteR || !remoteR.routeMap) return;
+          const mapKey = normalizeMapCode(remoteR.routeMap).toUpperCase();
+          const fullKey = `${mapKey}_${remoteR.routeDate || ''}`;
+          if (mapKey) {
             routeMap.set(fullKey, remoteR);
           }
-        }
-      });
+        });
 
-      const mergedRoutes = Array.from(routeMap.values());
-      setImportedRoutes(mergedRoutes);
-      AppStore.setImportedRoutes(mergedRoutes);
+        // 2. Secondary: preserve local route edits or newly created unsynced local routes
+        const localRoutes = AppStore.getImportedRoutes() || [];
+        localRoutes.forEach(localR => {
+          if (!localR || !localR.routeMap) return;
+          const mapKey = normalizeMapCode(localR.routeMap).toUpperCase();
+          const fullKey = `${mapKey}_${localR.routeDate || ''}`;
+          if (!mapKey) return;
+
+          const remoteR = routeMap.get(fullKey) || routeMap.get(mapKey);
+          if (!remoteR) {
+            // Keep locally created route if created recently
+            routeMap.set(fullKey, localR);
+          } else {
+            // Merge status/items if local user has progressed the route status
+            const localRank = getRouteStatusRank(localR.status);
+            const remoteRank = getRouteStatusRank(remoteR.status);
+
+            if (localRank > remoteRank) {
+              routeMap.set(fullKey, localR);
+            } else if (localRank === remoteRank) {
+              const localTime = localR.updatedAt ? new Date(localR.updatedAt).getTime() : 0;
+              const remoteTime = remoteR.updatedAt ? new Date(remoteR.updatedAt).getTime() : 0;
+              if (localTime > remoteTime) {
+                routeMap.set(fullKey, localR);
+              }
+            }
+          }
+        });
+
+        const mergedRoutes = Array.from(routeMap.values());
+        setImportedRoutes(mergedRoutes);
+        AppStore.setImportedRoutes(mergedRoutes);
+      }
     }
 
     if (db.audit_logs) { setAuditLogs(db.audit_logs); AppStore.setAuditLogs(db.audit_logs); }
@@ -804,7 +856,7 @@ export default function App() {
 
     if (channel) {
       channel.onmessage = (event) => {
-        if (event.data && event.data.type === 'SYNC_KEY') {
+        if (event.data && (event.data.type === 'SYNC_KEY' || event.data.type === 'RESET_PLATFORM')) {
           reloadStoreState();
         }
       };
