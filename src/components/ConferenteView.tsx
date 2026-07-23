@@ -460,6 +460,35 @@ export default function ConferenteView({
     return `${m}:${s}`;
   };
 
+  // Auto-persist active session ID in localStorage and restore on mount
+  useEffect(() => {
+    if (activeSession) {
+      localStorage.setItem('conferente_active_session_id', activeSession.id);
+    } else {
+      localStorage.removeItem('conferente_active_session_id');
+    }
+  }, [activeSession?.id]);
+
+  useEffect(() => {
+    if (!activeSession && audits && audits.length > 0) {
+      const savedSessionId = localStorage.getItem('conferente_active_session_id');
+      if (savedSessionId) {
+        const found = audits.find(a => a.id === savedSessionId && a.status !== 'finalizado_ok' && a.status !== 'finalizado_divergente');
+        if (found) {
+          handleOpenSession(found);
+          return;
+        }
+      }
+      const activeForUser = audits.find(a => 
+        (a.status === 'em_aberto' || a.status === 'reconferencia') && 
+        a.conferenteId === currentUser.id
+      );
+      if (activeForUser) {
+        handleOpenSession(activeForUser);
+      }
+    }
+  }, []);
+
   const handleOpenSession = (audit: AuditSession) => {
     const nowStr = new Date().toISOString();
     setLoadedSessionTime(audit.updatedAt);
@@ -487,11 +516,20 @@ export default function ConferenteView({
       }));
     }
 
+    // Calculate accumulated elapsed duration from previous session run if active
+    let accumulatedMs = audit.totalCountingDurationMs || 0;
+    if (!audit.isSuspended && audit.lastTimerStart) {
+      const delta = Date.now() - new Date(audit.lastTimerStart).getTime();
+      if (delta > 0 && !isNaN(delta)) {
+        accumulatedMs += delta;
+      }
+    }
+
     // If already suspended, don't start ticking. Else, tick starting now.
     const updatedSession: AuditSession = {
       ...audit,
       lastTimerStart: audit.isSuspended ? undefined : nowStr,
-      totalCountingDurationMs: audit.totalCountingDurationMs || 0,
+      totalCountingDurationMs: accumulatedMs,
       exchanges: initialExchanges,
       assets: initialAssets
     };
