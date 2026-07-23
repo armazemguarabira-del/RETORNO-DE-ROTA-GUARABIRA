@@ -169,7 +169,7 @@ function AuditHistoryDetails({ audit }: { audit: AuditSession }) {
           {audit.items && audit.items.length > 0 && (
             <div className="space-y-1">
               <span className="text-[10px] font-bold text-slate-500 uppercase font-mono block">Produtos Acabados (PA)</span>
-              <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50/30">
+              <div className="border border-slate-200 rounded-lg overflow-x-auto bg-slate-50/30">
                 <table className="w-full text-left text-[10px]">
                   <thead className="bg-slate-100 text-slate-500 font-bold border-b border-slate-200">
                     <tr>
@@ -207,7 +207,7 @@ function AuditHistoryDetails({ audit }: { audit: AuditSession }) {
           {audit.assets && audit.assets.length > 0 && (
             <div className="space-y-1">
               <span className="text-[10px] font-bold text-slate-500 uppercase font-mono block">Ativos de Giro (AG)</span>
-              <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50/30">
+              <div className="border border-slate-200 rounded-lg overflow-x-auto bg-slate-50/30">
                 <table className="w-full text-left text-[10px]">
                   <thead className="bg-slate-100 text-slate-500 font-bold border-b border-slate-200">
                     <tr>
@@ -6160,7 +6160,7 @@ export default function FiscalView({
                           <span className="text-slate-900 font-bold text-[10px] uppercase tracking-wider block">Ativos com Divergência de Inventário (Sobras/Faltas de P.A e A.G):</span>
                           
                           {detailedShortages.length > 0 ? (
-                            <div className="border border-slate-250 rounded-lg overflow-hidden text-xxs font-sans shadow-xs">
+                            <div className="border border-slate-250 rounded-lg overflow-x-auto text-xxs font-sans shadow-xs">
                               <table className="w-full text-left border-collapse">
                                 <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[9px] border-b border-slate-250">
                                   <tr>
@@ -7072,7 +7072,7 @@ export default function FiscalView({
                     <p className="text-xs text-slate-500">
                       O conferente registrou os seguintes refugos/avarias. Faça a aferição dos itens por imagem utilizando a foto em tempo real abaixo:
                     </p>
-                    <div className="border border-slate-100 rounded-lg overflow-hidden shadow-xs">
+                    <div className="border border-slate-100 rounded-lg overflow-x-auto shadow-xs">
                       <table className="min-w-full divide-y divide-slate-100 text-left">
                         <thead className="bg-slate-50">
                           <tr>
@@ -7153,7 +7153,7 @@ export default function FiscalView({
                       Itens de troca (avariados que retornaram na rota) registrados pelo conferente:
                     </p>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div className="md:col-span-2 border border-slate-100 rounded-lg overflow-hidden shadow-xs bg-white">
+                      <div className="md:col-span-2 border border-slate-100 rounded-lg overflow-x-auto shadow-xs bg-white">
                         <table className="min-w-full divide-y divide-slate-100 text-left">
                           <thead className="bg-slate-50">
                             <tr>
@@ -8024,42 +8024,45 @@ export default function FiscalView({
                       {/* Product discrepancies table */}
                       <div className="space-y-2 break-inside-avoid">
                         <span className="text-[10px] font-bold text-slate-600 uppercase font-mono block font-sans">Detalhamento de Produtos (PAs)</span>
-                        <table className="w-full text-left text-xs border border-slate-200 rounded-lg overflow-hidden">
-                          <thead>
-                            <tr className="bg-slate-50 text-slate-500 font-mono text-[9px] uppercase border-b border-slate-200">
-                              <th className="p-2">Código</th>
-                              <th className="p-2">Produto</th>
-                              <th className="p-2 text-right">Físico</th>
-                              <th className="p-2 text-right">Fiscal</th>
-                              <th className="p-2 text-right">Divergência</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {audit.items.map(item => {
-                              const physical = item.rePhysicalQty !== undefined ? item.rePhysicalQty : item.physicalQty;
-                              const fiscal = item.fiscalQty ?? 0;
-                              const diff = physical - fiscal;
-                              
-                              return (
-                                <tr key={item.productCode} className="border-b border-slate-100 last:border-0">
-                                  <td className="p-2 font-mono text-[10px] text-slate-500">{item.productCode}</td>
-                                  <td className="p-2 font-medium text-slate-800">{products.find(p => p.code === item.productCode)?.description || item.productCode}</td>
-                                  <td className="p-2 text-right font-mono">{physical}</td>
-                                  <td className="p-2 text-right font-mono">{fiscal}</td>
-                                  <td className={`p-2 text-right font-mono font-bold ${diff === 0 ? 'text-slate-400' : diff > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                                    {diff === 0 ? '-' : diff > 0 ? `+${diff}` : diff}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                          <table className="w-full text-left text-xs">
+                            <thead>
+                              <tr className="bg-slate-50 text-slate-500 font-mono text-[9px] uppercase border-b border-slate-200">
+                                <th className="p-2">Código</th>
+                                <th className="p-2">Produto</th>
+                                <th className="p-2 text-right">Físico</th>
+                                <th className="p-2 text-right">Fiscal</th>
+                                <th className="p-2 text-right">Divergência</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {audit.items.map(item => {
+                                const physical = item.rePhysicalQty !== undefined ? item.rePhysicalQty : item.physicalQty;
+                                const fiscal = item.fiscalQty ?? 0;
+                                const diff = physical - fiscal;
+                                
+                                return (
+                                  <tr key={item.productCode} className="border-b border-slate-100 last:border-0">
+                                    <td className="p-2 font-mono text-[10px] text-slate-500">{item.productCode}</td>
+                                    <td className="p-2 font-medium text-slate-800">{products.find(p => p.code === item.productCode)?.description || item.productCode}</td>
+                                    <td className="p-2 text-right font-mono">{physical}</td>
+                                    <td className="p-2 text-right font-mono">{fiscal}</td>
+                                    <td className={`p-2 text-right font-mono font-bold ${diff === 0 ? 'text-slate-400' : diff > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                                      {diff === 0 ? '-' : diff > 0 ? `+${diff}` : diff}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
 
                       {/* Asset discrepancies table */}
                       <div className="space-y-2 break-inside-avoid">
                         <span className="text-[10px] font-bold text-slate-600 uppercase font-mono block font-sans">Conciliação de Ativos de Giro</span>
-                        <table className="w-full text-left text-xs border border-slate-200 rounded-lg overflow-hidden">
+                        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                          <table className="w-full text-left text-xs">
                           <thead>
                             <tr className="bg-slate-50 text-slate-500 font-mono text-[9px] uppercase border-b border-slate-200">
                               <th className="p-2">Ativo</th>
@@ -8103,6 +8106,7 @@ export default function FiscalView({
                             })}
                           </tbody>
                         </table>
+                        </div>
                       </div>
 
                       {/* Blitz and Refugos Block */}

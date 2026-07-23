@@ -446,7 +446,7 @@ export default function Header({
                   return (
                     <div 
                       id="notifications_popover"
-                      className="absolute right-0 mt-2 w-80 bg-slate-950 border border-slate-800 rounded-xl shadow-2xl z-50 overflow-hidden"
+                      className="absolute right-0 mt-2 w-[calc(100vw-2rem)] max-w-xs sm:w-80 bg-slate-950 border border-slate-800 rounded-xl shadow-2xl z-50 overflow-hidden"
                     >
                       <div className="p-3 border-b border-slate-800 flex items-center justify-between bg-slate-900">
                         <span className="font-sans font-bold text-xs text-white uppercase tracking-wider">Notificações</span>

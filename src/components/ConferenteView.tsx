@@ -3034,7 +3034,7 @@ export default function ConferenteView({
                     </div>
 
                     {/* DESKTOP VIEW (table) */}
-                    <div className="hidden sm:block border border-slate-100 rounded-lg overflow-hidden shadow-xs">
+                    <div className="hidden sm:block border border-slate-100 rounded-lg overflow-x-auto shadow-xs">
                       <table className="min-w-full divide-y divide-slate-100 text-left">
                         <thead className="bg-slate-50">
                           <tr>
@@ -3194,7 +3194,7 @@ export default function ConferenteView({
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    <div className="border border-slate-100 rounded-lg overflow-hidden shadow-xs">
+                    <div className="border border-slate-100 rounded-lg overflow-x-auto shadow-xs">
                       <table className="min-w-full divide-y divide-slate-100 text-left">
                         <thead className="bg-slate-50">
                           <tr>
@@ -4158,7 +4158,7 @@ export default function ConferenteView({
       )}
 
       {/* Botão Flutuante da Calculadora de Garrafas */}
-      <div className="fixed bottom-24 right-6 z-40 font-sans" id="bottle_calculator_fab_wrapper">
+      <div className="fixed bottom-20 right-3 sm:bottom-24 sm:right-6 z-40 font-sans max-w-[calc(100vw-1.5rem)]" id="bottle_calculator_fab_wrapper">
         <button
           type="button"
           id="btn_toggle_calculator"
@@ -4178,7 +4178,7 @@ export default function ConferenteView({
       {isCalculatorOpen && (
         <div 
           id="bottle_calculator_window"
-          className="fixed bottom-36 right-6 z-50 bg-slate-900 border border-slate-700 shadow-2xl rounded-2xl w-80 p-5 text-white animate-fade-in"
+          className="fixed bottom-32 right-3 sm:bottom-36 sm:right-6 z-50 bg-slate-900 border border-slate-700 shadow-2xl rounded-2xl w-[calc(100vw-1.5rem)] max-w-xs sm:w-80 p-5 text-white animate-fade-in"
         >
           <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
             <div className="flex items-center space-x-2 text-amber-400">
