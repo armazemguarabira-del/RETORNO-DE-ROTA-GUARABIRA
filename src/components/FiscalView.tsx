@@ -407,16 +407,7 @@ function selectCircularBlitzRoutes(
     return true;
   });
 
-  // Retrieve already checked plates in this cycle from localStorage
   let checkedPlates: string[] = [];
-  try {
-    const saved = localStorage.getItem("blitz_checked_plates");
-    if (saved) {
-      checkedPlates = JSON.parse(saved);
-    }
-  } catch (e) {
-    console.error("Error reading blitz checked plates:", e);
-  }
 
   // Split candidates into unchecked and checked
   const uncheckedCandidates = candidates.filter(r => !checkedPlates.includes(r.plate.trim().toUpperCase()));
@@ -463,12 +454,6 @@ function selectCircularBlitzRoutes(
   // Reset checked cycle if it's getting too large to allow cycling back
   if (checkedPlates.length > candidates.length * 2) {
     checkedPlates = [];
-  }
-
-  try {
-    localStorage.setItem("blitz_checked_plates", JSON.stringify(checkedPlates));
-  } catch (e) {
-    // ignore
   }
 
   const result = [...keptMaps, ...selectedNewMaps];
@@ -888,9 +873,30 @@ export default function FiscalView({
   
   // Date and state for Route Import
   const [routeImportDate, setRouteImportDate] = useState(() => {
-    const today = new Date();
-    return today.toISOString().split('T')[0];
+    if (importedRoutes && importedRoutes.length > 0) {
+      const dates = Array.from(new Set(importedRoutes.map(r => r.routeDate).filter(Boolean))).sort().reverse();
+      const today = new Date().toISOString().split('T')[0];
+      if (dates.includes(today)) return today;
+      if (dates.length > 0) return dates[0];
+    }
+    return new Date().toISOString().split('T')[0];
   });
+
+  // Automatically update routeImportDate if selected date has 0 maps but importedRoutes has maps for another date
+  React.useEffect(() => {
+    if (importedRoutes && importedRoutes.length > 0) {
+      const activeCount = importedRoutes.filter(r => r.routeDate === routeImportDate).length;
+      if (activeCount === 0) {
+        const dates = Array.from(new Set(importedRoutes.map(r => r.routeDate).filter(Boolean))).sort().reverse();
+        const today = new Date().toISOString().split('T')[0];
+        if (dates.includes(today)) {
+          setRouteImportDate(today);
+        } else if (dates.length > 0) {
+          setRouteImportDate(dates[0]);
+        }
+      }
+    }
+  }, [importedRoutes]);
 
   // Auto-assign and balance circular blitz routes (exactly 2 per day, swapping out pernoite vehicles)
   React.useEffect(() => {
@@ -1093,7 +1099,7 @@ export default function FiscalView({
       if (isMerge) {
         // Merge mode
         parsedRoutes.forEach(newR => {
-          const existingIdx = mergedRoutes.findIndex(r => r.routeMap.trim().toUpperCase() === newR.routeMap.trim().toUpperCase());
+          const existingIdx = mergedRoutes.findIndex(r => r.routeMap.trim().toUpperCase() === newR.routeMap.trim().toUpperCase() && (r.routeDate || '') === (newR.routeDate || ''));
           if (existingIdx >= 0) {
             const currentRoute = mergedRoutes[existingIdx];
             const isPendente = currentRoute.status === 'pendente';
@@ -6036,15 +6042,7 @@ export default function FiscalView({
                   ? new Date(associatedAudit.arrivalDate + 'T00:00:00').toLocaleDateString('pt-BR') 
                   : new Date(viewingVale.dataGeracao + 'T00:00:00').toLocaleDateString('pt-BR');
                 const helperName = associatedAudit?.helperId ? getHelperName(associatedAudit.helperId) : 'N/A';
-                const usersList = typeof window !== 'undefined'
-                  ? (() => {
-                      const stored = localStorage.getItem('logiroute_users');
-                      if (stored) {
-                        try { return JSON.parse(stored) as User[]; } catch(e) {}
-                      }
-                      return DEFAULT_USERS;
-                    })()
-                  : DEFAULT_USERS;
+                const usersList = DEFAULT_USERS;
                 const foundUser = usersList.find(u => u.id === associatedAudit?.conferenteId || u.username === associatedAudit?.conferenteId);
                 const conferenteName = foundUser 
                   ? foundUser.name 
